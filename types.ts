@@ -16,6 +16,12 @@ export type PinMedia = {
   kind: 'image' | 'video'
 }
 
+export type PinReaction = {
+  emoji: string
+  count: number
+  reactedByMe: boolean
+}
+
 export type Pin = {
   id: string
   lat: number
@@ -30,4 +36,5 @@ export type Pin = {
   isMine: boolean
   author: { name: string; avatar: string }
   media: PinMedia[]
+  reactions: PinReaction[]
 }
