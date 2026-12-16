@@ -13,6 +13,7 @@ import {
   MOODS,
   PIN_EMOJIS,
   VIDEO_MIMES,
+  extractFirstEmoji,
 } from '@/lib/constants'
 import type { Pin } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -41,6 +42,14 @@ type PendingFile = { id: string; file: File; url: string; kind: 'image' | 'video
 
 const emojiOptions = PIN_EMOJIS.map((e) => ({ key: e, emoji: e }))
 
+function parseInitialCustomActivity(act: string | null | undefined) {
+  if (!act || !act.startsWith('custom:')) return { emoji: '✨', label: '' }
+  const rest = act.slice(7)
+  const idx = rest.indexOf(':')
+  if (idx <= 0) return { emoji: '✨', label: '' }
+  return { emoji: rest.slice(0, idx), label: rest.slice(idx + 1) }
+}
+
 function videoDuration(file: File): Promise<number> {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file)
@@ -61,8 +70,15 @@ function videoDuration(file: File): Promise<number> {
 export function PinEditor(props: Props) {
   const { mode, pin, onDone, onCancel } = props
   const [emoji, setEmoji] = useState<string>(pin?.emoji ?? PIN_EMOJIS[0])
+  const [customPinEmoji, setCustomPinEmoji] = useState<string>(
+    pin?.emoji && !(PIN_EMOJIS as readonly string[]).includes(pin.emoji) ? pin.emoji : '',
+  )
   const [mood, setMood] = useState<string | null>(pin?.mood ?? null)
   const [activity, setActivity] = useState<string | null>(pin?.activity ?? null)
+  const initialCustom = parseInitialCustomActivity(pin?.activity)
+  const [customActEmoji, setCustomActEmoji] = useState(initialCustom.emoji)
+  const [customActLabel, setCustomActLabel] = useState(initialCustom.label)
+
   const [message, setMessage] = useState(pin?.message ?? '')
   const [published, setPublished] = useState(pin?.published ?? true)
   const [pending, setPending] = useState<PendingFile[]>([])
@@ -76,14 +92,39 @@ export function PinEditor(props: Props) {
 
   useEffect(() => {
     return () => pending.forEach((p) => URL.revokeObjectURL(p.url))
-    // Revoke object URLs only on unmount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   function chooseEmoji(key: string | null) {
     if (!key) return
     setEmoji(key)
+    setCustomPinEmoji('')
     props.onEmojiChange?.(key)
+  }
+
+  function handleCustomPinEmoji(val: string) {
+    setCustomPinEmoji(val)
+    const extracted = extractFirstEmoji(val)
+    if (extracted) {
+      setEmoji(extracted)
+      setCustomPinEmoji(extracted)
+      props.onEmojiChange?.(extracted)
+    }
+  }
+
+  function handlePresetActivity(key: string | null) {
+    setActivity(key)
+    if (key) setCustomActLabel('')
+  }
+
+  function updateCustomActivity(nextEmoji: string, nextLabel: string) {
+    const trimmed = nextLabel.trim()
+    if (!trimmed) {
+      if (activity?.startsWith('custom:')) setActivity(null)
+      return
+    }
+    const safeEmoji = extractFirstEmoji(nextEmoji) ?? '✨'
+    setActivity(`custom:${safeEmoji}:${trimmed}`)
   }
 
   async function onFiles(files: FileList | null) {
@@ -173,11 +214,63 @@ export function PinEditor(props: Props) {
 
   return (
     <form onSubmit={save} className="flex flex-col gap-6 pb-2">
-      <ChoiceGrid legend="ピンの絵文字" options={emojiOptions} value={emoji} onChange={chooseEmoji} columns={8} />
+      <div className="flex flex-col gap-2">
+        <ChoiceGrid legend="ピンの絵文字" options={emojiOptions} value={emoji} onChange={chooseEmoji} columns={8} />
+        <div className="flex items-center gap-2">
+          <label htmlFor="custom-pin-emoji" className="text-xs text-muted-foreground">
+            または好きな絵文字を入力：
+          </label>
+          <input
+            id="custom-pin-emoji"
+            type="text"
+            value={customPinEmoji}
+            onChange={(e) => handleCustomPinEmoji(e.target.value)}
+            placeholder="🦖"
+            className="h-9 w-16 rounded-lg border border-input bg-background text-center text-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <span className="text-xs text-muted-foreground">選択中: {emoji}</span>
+        </div>
+      </div>
 
       <ChoiceGrid legend="今の気持ち" options={MOODS} value={mood} onChange={setMood} allowEmpty />
 
-      <ChoiceGrid legend="今していること" options={ACTIVITIES} value={activity} onChange={setActivity} columns={5} allowEmpty />
+      <div className="flex flex-col gap-2">
+        <ChoiceGrid
+          legend="今していること"
+          options={ACTIVITIES}
+          value={activity}
+          onChange={handlePresetActivity}
+          columns={5}
+          allowEmpty
+        />
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            aria-label="カスタムの絵文字"
+            value={customActEmoji}
+            onChange={(e) => {
+              const extracted = extractFirstEmoji(e.target.value)
+              const val = extracted ?? e.target.value
+              setCustomActEmoji(val)
+              updateCustomActivity(val, customActLabel)
+            }}
+            placeholder="✨"
+            className="h-10 w-12 shrink-0 rounded-lg border border-input bg-background text-center text-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+          <input
+            type="text"
+            aria-label="自由に今していることを入力"
+            value={customActLabel}
+            maxLength={15}
+            onChange={(e) => {
+              setCustomActLabel(e.target.value)
+              updateCustomActivity(customActEmoji, e.target.value)
+            }}
+            placeholder="自由入力（例：ギター練習）"
+            className="h-10 flex-1 rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+      </div>
 
       <div className="flex flex-col gap-2">
         <label htmlFor="pin-message" className="text-sm font-bold">
@@ -198,115 +291,73 @@ export function PinEditor(props: Props) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-bold">写真・動画（動画は{MAX_VIDEO_SECONDS}秒以下）</span>
-        <div className="grid grid-cols-4 gap-2">
-          {existing.map((m) => (
-            <MediaThumb
-              key={m.id}
-              src={`/api/media/${m.id}`}
-              kind={m.kind}
-              onRemove={() => setRemoved((r) => [...r, m.id])}
-            />
-          ))}
-          {pending.map((p) => (
-            <MediaThumb key={p.id} src={p.url} kind={p.kind} onRemove={() => removePending(p.id)} />
-          ))}
-          {mediaCount < MAX_MEDIA_PER_PIN && (
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-border text-muted-foreground hover:bg-secondary"
-            >
-              <ImagePlus className="size-5" aria-hidden="true" />
-              <span className="text-xs">追加</span>
-            </button>
-          )}
-        </div>
-        <input
-          ref={fileRef}
-          type="file"
-          accept={[...IMAGE_MIMES, ...VIDEO_MIMES].join(',')}
-          multiple
-          className="sr-only"
-          aria-label="写真・動画を選ぶ"
-          onChange={(e) => onFiles(e.target.files)}
-        />
-      </div>
+写真・動画（動画は{MAX_VIDEO_SECONDS}秒以下）
 
-      <label className="flex items-center justify-between gap-4 rounded-xl bg-secondary px-4 py-3">
-        <span className="flex flex-col">
-          <span className="text-sm font-bold">つながりに公開</span>
-          <span className="text-xs leading-relaxed text-muted-foreground">
-            オフにすると自分だけに表示されます
-          </span>
-        </span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={published}
-          onChange={(e) => setPublished(e.target.checked)}
-          className="peer sr-only"
-        />
-        <span
-          aria-hidden="true"
-          className={cn(
-            'relative h-7 w-12 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring',
-            published ? 'bg-primary' : 'bg-muted-foreground/40',
-          )}
-        >
-          <span
-            className={cn(
-              'absolute top-1 size-5 rounded-full bg-card shadow transition-all',
-              published ? 'left-6' : 'left-1',
-            )}
-          />
-        </span>
-      </label>
+{existing.map((m) => (
+<MediaThumb
+key={m.id}
+src={/api/media/${m.id}}
+kind={m.kind}
+onRemove={() => setRemoved((r) => [...r, m.id])}
+/>
+))}
+{pending.map((p) => (
+<MediaThumb key={p.id} src={p.url} kind={p.kind} onRemove={() => removePending(p.id)} />
+))}
+{mediaCount < MAX_MEDIA_PER_PIN && (
+<button
+type="button"
+onClick={() => fileRef.current?.click()}
+className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-border text-muted-foreground hover:bg-secondary"
+>
 
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
+追加
 
-      <div className="flex gap-2">
-        <Button type="button" variant="secondary" className="h-12 flex-1" onClick={onCancel} disabled={saving}>
-          キャンセル
-        </Button>
-        <Button type="submit" className="h-12 flex-[2] text-base font-bold" disabled={saving}>
-          {saving ? '保存中…' : mode === 'create' ? (published ? 'ピンを公開' : 'ピンを保存') : '更新する'}
-        </Button>
-      </div>
-      <p className="text-center text-xs text-muted-foreground">ピンは作成から24時間で自動的に消えます</p>
-    </form>
-  )
+)}
+
+<input
+ref={fileRef}
+type="file"
+accept={[...IMAGE_MIMES, ...VIDEO_MIMES].join(',')}
+multiple
+className="sr-only"
+aria-label="写真・動画を選ぶ"
+onChange={(e) => onFiles(e.target.files)}
+/>
+
+{error && (
+
+{error}
+)}
+キャンセル
+
+
+{saving ? '保存中…' : mode === 'create' ? (published ? 'ピンを公開' : 'ピンを保存') : '更新する'}
+
+
+ピンは作成から24時間で自動的に消えます
+)
 }
-
 function MediaThumb({
-  src,
-  kind,
-  onRemove,
+src,
+kind,
+onRemove,
 }: {
-  src: string
-  kind: 'image' | 'video'
-  onRemove: () => void
+src: string
+kind: 'image' | 'video'
+onRemove: () => void
 }) {
-  return (
-    <div className="relative aspect-square overflow-hidden rounded-xl bg-secondary">
-      {kind === 'video' ? (
-        <video src={src} muted playsInline loop autoPlay className="size-full object-cover" />
-      ) : (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="追加した写真" className="size-full object-cover" />
-      )}
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label="削除"
-        className="absolute right-1 top-1 flex size-7 items-center justify-center rounded-full bg-foreground/80 text-background"
-      >
-        <Trash2 className="size-3.5" aria-hidden="true" />
-      </button>
-    </div>
-  )
+return (
+
+{kind === 'video' ? (
+
+) : (
+// eslint-disable-next-line @next/next/no-img-element
+
+)}
+
+
+
+
+)
 }
