@@ -289,75 +289,116 @@ export function PinEditor(props: Props) {
           {message.length}/{MAX_MESSAGE_LENGTH}
         </span>
       </div>
-
       <div className="flex flex-col gap-2">
-写真・動画（動画は{MAX_VIDEO_SECONDS}秒以下）
+        <span className="text-sm font-bold">写真・動画（動画は{MAX_VIDEO_SECONDS}秒以下）</span>
+        <div className="grid grid-cols-4 gap-2">
+          {existing.map((m) => (
+            <MediaThumb
+              key={m.id}
+              src={'/api/media/' + m.id}
+              kind={m.kind}
+              onRemove={() => setRemoved((r) => [...r, m.id])}
+            />
+          ))}
+          {pending.map((p) => (
+            <MediaThumb key={p.id} src={p.url} kind={p.kind} onRemove={() => removePending(p.id)} />
+          ))}
+          {mediaCount < MAX_MEDIA_PER_PIN && (
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-border text-muted-foreground hover:bg-secondary"
+            >
+              <ImagePlus className="size-5" aria-hidden="true" />
+              <span className="text-xs">追加</span>
+            </button>
+          )}
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept={[...IMAGE_MIMES, ...VIDEO_MIMES].join(',')}
+          multiple
+          className="sr-only"
+          aria-label="写真・動画を選ぶ"
+          onChange={(e) => onFiles(e.target.files)}
+        />
+      </div>
 
-{existing.map((m) => (
-<MediaThumb
-key={m.id}
-src={'/api/media/' + m.id}
-kind={m.kind}
-onRemove={() => setRemoved((r) => [...r, m.id])}
-/>
-))}
-{pending.map((p) => (
-<MediaThumb key={p.id} src={p.url} kind={p.kind} onRemove={() => removePending(p.id)} />
-))}
-{mediaCount < MAX_MEDIA_PER_PIN && (
-<button
-type="button"
-onClick={() => fileRef.current?.click()}
-className="flex aspect-square flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-border text-muted-foreground hover:bg-secondary"
->
+      <label className="flex items-center justify-between gap-4 rounded-xl bg-secondary px-4 py-3">
+        <span className="flex flex-col">
+          <span className="text-sm font-bold">つながりに公開</span>
+          <span className="text-xs leading-relaxed text-muted-foreground">
+            オフにすると自分だけに表示されます
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          checked={published}
+          onChange={(e) => setPublished(e.target.checked)}
+          className="peer sr-only"
+        />
+        <span
+          aria-hidden="true"
+          className={cn(
+            'relative h-7 w-12 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-ring',
+            published ? 'bg-primary' : 'bg-muted-foreground/40',
+          )}
+        >
+          <span
+            className={cn(
+              'absolute top-1 size-5 rounded-full bg-card shadow transition-all',
+              published ? 'left-6' : 'left-1',
+            )}
+          />
+        </span>
+      </label>
 
-追加
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
 
-)}
-
-<input
-ref={fileRef}
-type="file"
-accept={[...IMAGE_MIMES, ...VIDEO_MIMES].join(',')}
-multiple
-className="sr-only"
-aria-label="写真・動画を選ぶ"
-onChange={(e) => onFiles(e.target.files)}
-/>
-
-{error && (
-
-{error}
-)}
-キャンセル
-
-
-{saving ? '保存中…' : mode === 'create' ? (published ? 'ピンを公開' : 'ピンを保存') : '更新する'}
-
-
-ピンは作成から24時間で自動的に消えます
-)
+      <div className="flex gap-2">
+        <Button type="button" variant="secondary" className="h-12 flex-1" onClick={onCancel} disabled={saving}>
+          キャンセル
+        </Button>
+        <Button type="submit" className="h-12 flex-[2] text-base font-bold" disabled={saving}>
+          {saving ? '保存中…' : mode === 'create' ? (published ? 'ピンを公開' : 'ピンを保存') : '更新する'}
+        </Button>
+      </div>
+      <p className="text-center text-xs text-muted-foreground">ピンは作成から24時間で自動的に消えます</p>
+    </form>
+  )
 }
+
 function MediaThumb({
-src,
-kind,
-onRemove,
+  src,
+  kind,
+  onRemove,
 }: {
-src: string
-kind: 'image' | 'video'
-onRemove: () => void
+  src: string
+  kind: 'image' | 'video'
+  onRemove: () => void
 }) {
-return (
-
-{kind === 'video' ? (
-
-) : (
-// eslint-disable-next-line @next/next/no-img-element
-
-)}
-
-
-
-
-)
+  return (
+    <div className="relative aspect-square overflow-hidden rounded-xl bg-secondary">
+      {kind === 'video' ? (
+        <video src={src} muted playsInline loop autoPlay className="size-full object-cover" />
+      ) : (
+        <img src={src} alt="追加した写真" className="size-full object-cover" />
+      )}
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label="削除"
+        className="absolute right-1 top-1 flex size-7 items-center justify-center rounded-full bg-foreground/80 text-background"
+      >
+        <Trash2 className="size-3.5" aria-hidden="true" />
+      </button>
+    </div>
+  )
 }
+      
