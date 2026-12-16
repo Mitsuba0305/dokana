@@ -1,54 +1,68 @@
-import { randomUUID } from 'node:crypto'
-import { and, count, eq, gt } from 'drizzle-orm'
+import { and, asc, eq, or } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { media, pins } from '@/lib/db/schema'
-import { IMAGE_MIMES, MAX_MEDIA_BYTES, MAX_MEDIA_PER_PIN, VIDEO_MIMES } from '@/lib/constants'
-import { handleApiError, jsonError } from '@/lib/api'
+import { connections, users } from '@/lib/db/schema'
+import { handleApiError, jsonError, readJson } from '@/lib/api'
 import { requireUser } from '@/lib/session'
 
-type Ctx = { params: Promise<{ id: string }> }
-
-export async function POST(req: Request, { params }: Ctx) {
+export async function GET() {
   try {
     const me = await requireUser()
-    const { id } = await params
+    const friends = await db
+      .select({ id: users.id, name: users.name, avatar: users.avatar })
+      .from(connections)
+      .innerJoin(users, eq(users.id, connections.friendId))
+      .where(eq(connections.userId, me.id))
+      .orderBy(asc(connections.createdAt))
+    return NextResponse.json({ friends })
+  } catch (error) {
+    return handleApiError(error)
+  }
+}
 
-    const [pin] = await db
-      .select({ id: pins.id })
-      .from(pins)
-      .where(and(eq(pins.id, id), eq(pins.userId, me.id), gt(pins.expiresAt, new Date())))
+export async function POST(req: Request) {
+  try {
+    const me = await requireUser()
+    const body = (await readJson(req)) as { code?: unknown } | null
+    const code = typeof body?.code === 'string' ? body.code.trim().toUpperCase() : ''
+    if (!/^[A-Z0-9]{8}$/.test(code)) return jsonError('8文字のフレンドコードを入力してください', 400)
+
+    const [friend] = await db
+      .select({ id: users.id, name: users.name, avatar: users.avatar })
+      .from(users)
+      .where(eq(users.friendCode, code))
       .limit(1)
-    if (!pin) return jsonError('ピンが見つかりません', 404)
+    if (!friend) return jsonError('このコードのユーザーが見つかりません', 404)
+    if (friend.id === me.id) return jsonError('自分のコードは追加できません', 400)
 
-    const [{ value: existing }] = await db
-      .select({ value: count() })
-      .from(media)
-      .where(eq(media.pinId, id))
-    if (existing >= MAX_MEDIA_PER_PIN) {
-      return jsonError(`写真・動画は${MAX_MEDIA_PER_PIN}つまでです`, 400)
-    }
+    await db
+      .insert(connections)
+      .values([
+        { userId: me.id, friendId: friend.id },
+        { userId: friend.id, friendId: me.id },
+      ])
+      .onConflictDoNothing()
+    return NextResponse.json({ friend }, { status: 201 })
+  } catch (error) {
+    return handleApiError(error)
+  }
+}
 
-    const form = await req.formData().catch(() => null)
-    const file = form?.get('file')
-    if (!(file instanceof File)) return jsonError('ファイルがありません', 400)
-    if (file.size === 0 || file.size > MAX_MEDIA_BYTES) {
-      return jsonError('ファイルサイズは4MBまでです', 400)
-    }
-    const mime = file.type
-    const kind = IMAGE_MIMES.includes(mime) ? 'image' : VIDEO_MIMES.includes(mime) ? 'video' : null
-    if (!kind) return jsonError('対応していないファイル形式です', 400)
-
-    const mediaId = randomUUID()
-    await db.insert(media).values({
-      id: mediaId,
-      pinId: id,
-      userId: me.id,
-      kind,
-      mime,
-      data: Buffer.from(await file.arrayBuffer()),
-    })
-    return NextResponse.json({ id: mediaId, kind }, { status: 201 })
+export async function DELETE(req: Request) {
+  try {
+    const me = await requireUser()
+    const body = (await readJson(req)) as { friendId?: unknown } | null
+    const friendId = typeof body?.friendId === 'string' ? body.friendId : ''
+    if (!friendId) return jsonError('不正なリクエストです', 400)
+    await db
+      .delete(connections)
+      .where(
+        or(
+          and(eq(connections.userId, me.id), eq(connections.friendId, friendId)),
+          and(eq(connections.userId, friendId), eq(connections.friendId, me.id)),
+        ),
+      )
+    return NextResponse.json({ ok: true })
   } catch (error) {
     return handleApiError(error)
   }
