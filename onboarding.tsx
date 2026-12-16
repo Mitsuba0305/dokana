@@ -3,17 +3,27 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { AVATARS } from '@/lib/constants'
+import { AVATARS, extractFirstEmoji } from '@/lib/constants'
 import { cn } from '@/lib/utils'
 
 export function Onboarding() {
   const router = useRouter()
   const [name, setName] = useState('')
   const [avatar, setAvatar] = useState<string>(AVATARS[0])
+  const [customEmojiInput, setCustomEmojiInput] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
   const [cookieBlocked, setCookieBlocked] = useState(false)
+
+  function handleCustomAvatar(value: string) {
+    setCustomEmojiInput(value)
+    const extracted = extractFirstEmoji(value)
+    if (extracted) {
+      setAvatar(extracted)
+      setCustomEmojiInput(extracted)
+    }
+  }
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -90,7 +100,10 @@ export function Onboarding() {
                   type="button"
                   aria-pressed={avatar === a}
                   aria-label={`アイコン ${a}`}
-                  onClick={() => setAvatar(a)}
+                  onClick={() => {
+                    setAvatar(a)
+                    setCustomEmojiInput('')
+                  }}
                   className={cn(
                     'flex aspect-square items-center justify-center rounded-lg text-2xl transition-colors',
                     avatar === a ? 'bg-accent ring-2 ring-foreground' : 'bg-secondary hover:bg-muted',
@@ -99,6 +112,19 @@ export function Onboarding() {
                   {a}
                 </button>
               ))}
+            </div>
+            <div className="mt-1 flex items-center gap-2">
+              <label htmlFor="custom-avatar" className="text-xs text-muted-foreground">
+                好きな絵文字を入力：
+              </label>
+              <input
+                id="custom-avatar"
+                type="text"
+                value={customEmojiInput}
+                onChange={(e) => handleCustomAvatar(e.target.value)}
+                placeholder="🦄"
+                className="h-9 w-16 rounded-lg border border-input bg-background text-center text-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
             </div>
           </fieldset>
 
