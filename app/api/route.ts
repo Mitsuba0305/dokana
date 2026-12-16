@@ -1,33 +1,17 @@
 import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { users } from '@/lib/db/schema'
-import { AVATARS } from '@/lib/constants'
+import { pins } from '@/lib/db/schema'
+import { PIN_LIFETIME_MS } from '@/lib/constants'
 import { handleApiError, jsonError, readJson } from '@/lib/api'
-import {
-  getCurrentUser,
-  hashToken,
-  newFriendCode,
-  newSessionToken,
-  requireUser,
-  setSessionCookie,
-} from '@/lib/session'
-
-function parseProfile(body: unknown) {
-  if (!body || typeof body !== 'object') return null
-  const b = body as Record<string, unknown>
-  const name = typeof b.name === 'string' ? b.name.trim() : ''
-  const avatar = typeof b.avatar === 'string' ? b.avatar : ''
-  if (name.length < 1 || name.length > 20) return null
-  if (!(AVATARS as readonly string[]).includes(avatar)) return null
-  return { name, avatar }
-}
+import { getVisiblePins, parseLatLng, parsePinInput } from '@/lib/pins'
+import { requireUser } from '@/lib/session'
 
 export async function GET() {
   try {
-    const user = await getCurrentUser()
-    return NextResponse.json({ user })
+    const me = await requireUser()
+    const list = await getVisiblePins(me.id)
+    return NextResponse.json({ pins: list })
   } catch (error) {
     return handleApiError(error)
   }
@@ -35,43 +19,23 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const existing = await getCurrentUser()
-    if (existing) return NextResponse.json({ user: existing })
+    const me = await requireUser()
+    const body = await readJson(req)
+    const input = parsePinInput(body)
+    const position = parseLatLng(body)
+    if (!input || !position) return jsonError('ピンの内容が正しくありません', 400)
 
-    const profile = parseProfile(await readJson(req))
-    if (!profile) return jsonError('名前（1〜20文字）とアイコンを選んでください', 400)
-
-    const token = newSessionToken()
     const id = randomUUID()
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const friendCode = newFriendCode()
-      try {
-        await db.insert(users).values({
-          id,
-          name: profile.name,
-          avatar: profile.avatar,
-          friendCode,
-          tokenHash: hashToken(token),
-        })
-        await setSessionCookie(token)
-        return NextResponse.json({ user: { id, ...profile, friendCode } }, { status: 201 })
-      } catch (error) {
-        if ((error as { code?: string }).code !== '23505') throw error
-      }
-    }
-    return jsonError('アカウントを作成できませんでした', 500)
-  } catch (error) {
-    return handleApiError(error)
-  }
-}
-
-export async function PATCH(req: Request) {
-  try {
-    const user = await requireUser()
-    const profile = parseProfile(await readJson(req))
-    if (!profile) return jsonError('名前（1〜20文字）とアイコンを選んでください', 400)
-    await db.update(users).set(profile).where(eq(users.id, user.id))
-    return NextResponse.json({ user: { ...user, ...profile } })
+    const now = Date.now()
+    await db.insert(pins).values({
+      id,
+      userId: me.id,
+      ...position,
+      ...input,
+      createdAt: new Date(now),
+      expiresAt: new Date(now + PIN_LIFETIME_MS),
+    })
+    return NextResponse.json({ id }, { status: 201 })
   } catch (error) {
     return handleApiError(error)
   }
