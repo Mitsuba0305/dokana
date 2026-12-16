@@ -296,7 +296,7 @@ export function PinEditor(props: Props) {
 {existing.map((m) => (
 <MediaThumb
 key={m.id}
-src={’/api/media/${m.id}‘}
+src={'/api/media/' + m.id}
 kind={m.kind}
 onRemove={() => setRemoved((r) => [...r, m.id])}
 />
