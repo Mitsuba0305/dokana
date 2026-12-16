@@ -1,10 +1,11 @@
 'use client'
 
-import { Clock, Lock, Pencil, Trash2 } from 'lucide-react'
+import { Clock, Lock, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { findActivity, findMood } from '@/lib/constants'
+import { REACTION_EMOJIS, extractFirstEmoji, findActivity, findMood } from '@/lib/constants'
 import type { Pin } from '@/lib/types'
+import { cn } from '@/lib/utils'
 import { PinContent } from './pin-content'
 import { ShareButtons } from './share-buttons'
 
@@ -41,6 +42,28 @@ export function PinDetail({
 }) {
   const [deleting, setDeleting] = useState(false)
   const [publishing, setPublishing] = useState(false)
+  const [reacting, setReacting] = useState(false)
+  const [showPicker, setShowPicker] = useState(false)
+  const [customReaction, setCustomReaction] = useState('')
+
+  async function toggleReaction(emoji: string) {
+    if (reacting) return
+    setReacting(true)
+    try {
+      const res = await fetch(`/api/pins/${pin.id}/reactions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emoji }),
+      })
+      if (res.ok) {
+        setShowPicker(false)
+        setCustomReaction('')
+        onChanged()
+      }
+    } finally {
+      setReacting(false)
+    }
+  }
 
   async function remove() {
     if (!window.confirm('このピンを削除しますか？')) return
@@ -67,9 +90,72 @@ export function PinDetail({
     onChanged()
   }
 
+  const reactions = pin.reactions || []
+
   return (
     <div className="flex flex-col gap-5 pb-2">
       <PinContent pin={pin} />
+
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {reactions.map((r) => (
+            <button
+              key={r.emoji}
+              type="button"
+              disabled={reacting}
+              onClick={() => toggleReaction(r.emoji)}
+              className={cn(
+                'flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-bold transition-colors',
+                r.reactedByMe
+                  ? 'border-primary bg-primary/15 text-foreground'
+                  : 'border-border bg-secondary text-foreground hover:bg-muted',
+              )}
+            >
+              <span>{r.emoji}</span>
+              <span className="text-xs">{r.count}</span>
+            </button>
+          ))}
+
+          <button
+            type="button"
+            aria-label="リアクションを追加"
+            onClick={() => setShowPicker((v) => !v)}
+            className="flex items-center gap-1 rounded-full border border-dashed border-border bg-background px-3 py-1.5 text-xs font-bold text-muted-foreground hover:bg-secondary"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+            <span>反応する</span>
+          </button>
+        </div>
+
+        {showPicker && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2.5 shadow-sm">
+            {REACTION_EMOJIS.map((e) => (
+              <button
+                key={e}
+                type="button"
+                disabled={reacting}
+                onClick={() => toggleReaction(e)}
+                className="flex size-9 items-center justify-center rounded-lg text-xl hover:bg-secondary"
+              >
+                {e}
+              </button>
+            ))}
+            <input
+              type="text"
+              value={customReaction}
+              onChange={(e) => {
+                const val = e.target.value
+                setCustomReaction(val)
+                const extracted = extractFirstEmoji(val)
+                if (extracted) toggleReaction(extracted)
+              }}
+              placeholder="＋"
+              aria-label="好きな絵文字でリアクション"
+              className="h-9 w-11 rounded-lg border border-input bg-background text-center text-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+        )}
+      </div>
 
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Clock className="size-3.5" aria-hidden="true" />
